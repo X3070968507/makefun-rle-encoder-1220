@@ -7,7 +7,11 @@ no decoding, and counts come from a small precomputed table.
 """
 from os import listdir
 
-COUNTS = [str(i).encode() for i in range(1000)]
+# PAIRS[letter - 97][count] is the finished b"a3"-style chunk for the
+# common short runs, so a flush is one table lookup and one extend.
+# Longer runs fall back to COUNTS (two digits) or str() (rare).
+PAIRS = [[bytes((letter, 48 + d)) for d in range(10)] for letter in range(97, 123)]
+COUNTS = [str(i).encode() for i in range(100)]
 
 
 def main():
@@ -16,19 +20,29 @@ def main():
         data = f.read().rstrip(b"\r\n")
     out = bytearray()
     if data:
+        pairs = PAIRS
         counts = COUNTS
+        extend = out.extend
         prev = data[0]
         cnt = 1
         for c in data[1:]:
             if c == prev:
                 cnt += 1
             else:
-                out.append(prev)
-                out += counts[cnt] if cnt < 1000 else str(cnt).encode()
+                if cnt < 10:
+                    extend(pairs[prev - 97][cnt])
+                elif cnt < 100:
+                    extend(bytes((prev,)) + counts[cnt])
+                else:
+                    extend(bytes((prev,)) + str(cnt).encode())
                 prev = c
                 cnt = 1
-        out.append(prev)
-        out += counts[cnt] if cnt < 1000 else str(cnt).encode()
+        if cnt < 10:
+            extend(pairs[prev - 97][cnt])
+        elif cnt < 100:
+            extend(bytes((prev,)) + counts[cnt])
+        else:
+            extend(bytes((prev,)) + str(cnt).encode())
     stem = name[:-3] if name.endswith(".in") else name
     with open("/output/" + stem + ".out", "wb") as f:
         f.write(out)
