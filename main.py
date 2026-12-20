@@ -5,6 +5,7 @@ and writes its run-length encoding to the matching file in /output:
 aaabbc -> a3b2c1.  Working on raw bytes keeps the inner loop tight:
 no decoding, and counts come from a small precomputed table.
 """
+from operator import eq
 from os import listdir
 
 # PAIRS[letter - 97][count] is the finished b"a3"-style chunk for the
@@ -19,7 +20,18 @@ def main():
     with open("/input/" + name, "rb") as f:
         data = f.read().rstrip(b"\r\n")
     out = bytearray()
-    if data:
+    if len(data) > 8192 and data[:8192] == data[:1] * 8192 and data == data[:1] * len(data):
+        # One run for the whole line: no loop at all.  The sample check
+        # keeps this off the path of ordinary mixed lines.
+        out = data[:1] + str(len(data)).encode()
+    elif data and not any(map(eq, data, data[1:])):
+        # No letter repeats: every count is 1, so interleave the line
+        # with b"1"s by strided assignment, all in C.  any() stops at
+        # the first double, so mixed lines pay almost nothing for this.
+        out = bytearray(2 * len(data))
+        out[0::2] = data
+        out[1::2] = b"1" * len(data)
+    elif data:
         pairs = PAIRS
         counts = COUNTS
         extend = out.extend
